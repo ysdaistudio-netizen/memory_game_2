@@ -1,0 +1,343 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+    <title>Ultimate Memory Game</title>
+    <style>
+        /* =========================================
+           1. CSS Variables & Themes
+           ========================================= */
+        :root {
+            --base-font-family: 'Helvetica Neue', Arial, sans-serif;
+            --header-height: 70px;
+            --controls-height: auto;
+            --card-aspect-ratio: 3 / 4;
+            --zoom-level: 1; /* JSで動的に変更 */
+        }
+
+        /* --- Theme 1: Neon --- */
+        [data-theme="neon"] {
+            --bg-color: #050509; --text-color: #00ffff; --header-bg: #0a0a12;
+            --card-back-bg: #101020; --card-front-bg: #000;
+            --card-border: 2px solid #00ffff;
+            --card-shadow: 0 0 10px #00ffff, 0 0 20px #00ffff inset;
+            --accent-color: #ff00de; --btn-bg: transparent;
+            --btn-border: 2px solid #ff00de; --btn-text: #ff00de;
+        }
+
+        /* --- Theme 2: Trump --- */
+        [data-theme="trump"] {
+            --bg-color: #228b22; --text-color: #fff; --header-bg: #1a6b1a;
+            --card-back-bg: #d40000;
+            --card-back-pattern: url('data:image/svg+xml;utf8,<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20"><g fill="%23b00000" fill-opacity="0.6"><path d="M0 0h20L10 10zm10 10L20 20H0zM20 0v20L10 10zm-10 10L0 20V0z"/></g></svg>');
+            --card-front-bg: #fff; --card-border: 1px solid #999;
+            --card-shadow: 2px 2px 5px rgba(0,0,0,0.3);
+            --card-text-red: #d40000; --card-text-black: #000;
+            --btn-bg: #fff; --btn-text: #228b22; --btn-border: 1px solid #fff;
+        }
+
+        /* --- Theme 3: Dark --- */
+        [data-theme="dark"] {
+            --bg-color: #121212; --text-color: #e0e0e0; --header-bg: #1f1f1f;
+            --card-back-bg: #333; --card-front-bg: #252525;
+            --card-border: 1px solid #444; --card-shadow: 0 4px 6px rgba(0,0,0,0.5);
+            --btn-bg: #333; --btn-text: #fff; --btn-border: 1px solid #555;
+        }
+
+        /* --- Theme 4: Light --- */
+        [data-theme="light"] {
+            --bg-color: #f4f4f9; --text-color: #333; --header-bg: #fff;
+            --card-back-bg: #ddd; --card-front-bg: #fff;
+            --card-border: 1px solid #ccc; --card-shadow: 0 2px 4px rgba(0,0,0,0.1);
+            --btn-bg: #333; --btn-text: #fff; --btn-border: 1px solid #333;
+        }
+
+        /* =========================================
+           2. Layout & Styles
+           ========================================= */
+        * { box-sizing: border-box; margin: 0; padding: 0; }
+        body {
+            font-family: var(--base-font-family);
+            background-color: var(--bg-color);
+            color: var(--text-color);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+            transition: background-color 0.3s, color 0.3s;
+            overflow-x: hidden;
+        }
+
+        header {
+            height: var(--header-height);
+            background-color: var(--header-bg);
+            display: flex;
+            justify-content: space-around;
+            align-items: center;
+            padding: 0 10px;
+            box-shadow: 0 2px 5px rgba(0,0,0,0.2);
+            position: sticky; top: 0; z-index: 100;
+        }
+
+        .stat { font-size: 1.1rem; font-weight: bold; }
+        .stat-label { font-size: 0.8rem; opacity: 0.8; margin-right: 5px; }
+
+        .controls-area {
+            padding: 10px;
+            display: flex;
+            flex-wrap: wrap;
+            justify-content: center;
+            align-items: center;
+            gap: 10px;
+            background: rgba(0,0,0,0.05);
+        }
+
+        .control-group { display: flex; align-items: center; gap: 5px; font-size: 0.85rem; }
+
+        select, button {
+            padding: 6px 10px;
+            border-radius: 4px;
+            cursor: pointer;
+            background-color: var(--btn-bg);
+            color: var(--btn-text);
+            border: var(--btn-border);
+            font-family: inherit;
+        }
+
+        /* Game Board Area */
+        #game-container {
+            flex: 1;
+            display: flex;
+            justify-content: center;
+            align-items: flex-start; /* ズーム時に上が切れないように */
+            padding: 20px;
+            overflow: auto;
+            -webkit-tap-highlight-color: transparent;
+        }
+
+        #game-board-wrapper {
+            transform: scale(var(--zoom-level));
+            transform-origin: top center;
+            transition: transform 0.2s ease;
+        }
+
+        #game-board {
+            display: grid;
+            gap: 10px;
+            margin: 0 auto;
+        }
+
+        /* Card Styles */
+        .memory-card {
+            position: relative;
+            aspect-ratio: var(--card-aspect-ratio);
+            perspective: 1000px;
+            cursor: pointer;
+            width: 80px; /* デフォルト幅（JSで難易度により調整） */
+        }
+
+        .card-inner {
+            width: 100%; height: 100%;
+            position: absolute;
+            border-radius: 8px;
+            box-shadow: var(--card-shadow);
+            transition: transform 0.5s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            transform-style: preserve-3d;
+        }
+
+        .memory-card.flip .card-inner { transform: rotateY(180deg); }
+
+        .card-front, .card-back {
+            width: 100%; height: 100%;
+            position: absolute;
+            border-radius: 8px;
+            border: var(--card-border);
+            backface-visibility: hidden;
+            display: flex; justify-content: center; align-items: center;
+        }
+
+        .card-back {
+            background-color: var(--card-back-bg);
+            background-image: var(--card-back-pattern, none);
+        }
+
+        .card-front {
+            background-color: var(--card-front-bg);
+            transform: rotateY(180deg);
+        }
+
+        /* Theme Decorations */
+        [data-theme="neon"] .card-front { font-size: 2rem; text-shadow: 0 0 10px var(--text-color); }
+        .trump-content { width: 100%; height: 100%; display: flex; flex-direction: column; justify-content: space-between; padding: 4px; font-weight: bold; font-size: 0.8rem; }
+        .trump-red { color: var(--card-text-red); }
+        .trump-black { color: var(--card-text-black); }
+        .emoji-content { font-size: 2rem; }
+
+    </style>
+</head>
+<body data-theme="neon">
+
+    <header>
+        <div class="stat"><span class="stat-label">TIME</span><span id="time">00:00</span></div>
+        <div class="stat"><span class="stat-label">MOVES</span><span id="moves">0</span></div>
+    </header>
+
+    <div class="controls-area">
+        <div class="control-group">
+            <label>Mode:</label>
+            <select id="mode-select">
+                <option value="easy">かんたん</option>
+                <option value="normal" selected>ふつう</option>
+                <option value="hard">むずかしい</option>
+                <option value="oni">おに</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>Theme:</label>
+            <select id="theme-select">
+                <option value="neon">Neon</option>
+                <option value="trump">Trump</option>
+                <option value="dark">Dark</option>
+                <option value="light">Light</option>
+            </select>
+        </div>
+        <div class="control-group">
+            <label>Zoom:</label>
+            <button id="zoom-out">－</button>
+            <span id="zoom-val">100%</span>
+            <button id="zoom-in">＋</button>
+        </div>
+        <button id="reset-btn" style="font-weight: bold;">Reset</button>
+    </div>
+
+    <div id="game-container">
+        <div id="game-board-wrapper">
+            <div id="game-board"></div>
+        </div>
+    </div>
+
+    <script>
+        const gameBoard = document.getElementById('game-board');
+        const movesDisplay = document.getElementById('moves');
+        const timeDisplay = document.getElementById('time');
+        const themeSelect = document.getElementById('theme-select');
+        const modeSelect = document.getElementById('mode-select');
+        const resetBtn = document.getElementById('reset-btn');
+        const zoomIn = document.getElementById('zoom-in');
+        const zoomOut = document.getElementById('zoom-out');
+        const zoomValDisp = document.getElementById('zoom-val');
+
+        // モード設定
+        const MODES = {
+            easy:   { rows: 2, cols: 3, cardWidth: '100px' },
+            normal: { rows: 4, cols: 4, cardWidth: '80px' },
+            hard:   { rows: 5, cols: 6, cardWidth: '65px' },
+            oni:    { rows: 6, cols: 8, cardWidth: '55px' }
+        };
+
+        const emojis = ['⚡️', '🌟', '🚀', '👾', '💎', '🍬', '🐸', '🎸', '🔥', '👑', '☀️', '☔️', '🍎', '🌈', '🐱', '⚽️', '🎨', '🎬', '🍄', '🍦', '🔑', '🍀', '🐳', '🎁'];
+        const trumpSuits = [{ s: '♥', c: 'red' }, { s: '♦', c: 'red' }, { s: '♠', c: 'black' }, { s: '♣', c: 'black' }];
+        const trumpNums = ['A', '2', '3', '4', '5', '6', '7', '8', '9', '10', 'J', 'Q', 'K'];
+
+        let hasFlipped = false, lockBoard = false, firstCard, secondCard;
+        let moves = 0, matchedCount = 0, seconds = 0, timerInterval;
+        let zoom = 1.0;
+
+        function initGame() {
+            gameBoard.innerHTML = '';
+            const mode = MODES[modeSelect.value];
+            const totalCards = mode.rows * mode.cols;
+            const pairs = totalCards / 2;
+
+            gameBoard.style.gridTemplateColumns = `repeat(${mode.cols}, 1fr)`;
+            [hasFlipped, lockBoard, moves, matchedCount, seconds] = [false, false, 0, 0, 0];
+            movesDisplay.innerText = 0;
+            timeDisplay.innerText = "00:00";
+            clearInterval(timerInterval);
+
+            const cardData = themeSelect.value === 'trump' ? generateTrump(pairs) : generateEmoji(pairs);
+            const deck = [...cardData, ...cardData].sort(() => Math.random() - 0.5);
+
+            deck.forEach(data => {
+                const card = document.createElement('div');
+                card.classList.add('memory-card');
+                card.style.width = mode.cardWidth;
+                card.dataset.framework = data.id;
+                card.innerHTML = `<div class="card-inner"><div class="card-front">${data.content}</div><div class="card-back"></div></div>`;
+                card.addEventListener('click', flipCard);
+                gameBoard.appendChild(card);
+            });
+            startTimer();
+        }
+
+        function generateEmoji(n) {
+            return emojis.slice(0, n).map((e, i) => ({ id: i, content: `<div class="emoji-content">${e}</div>` }));
+        }
+
+        function generateTrump(n) {
+            let res = [];
+            for(let i=0; i<n; i++) {
+                const s = trumpSuits[i % 4];
+                const num = trumpNums[i % 13];
+                res.push({ id: `${s.s}-${num}`, content: `<div class="trump-content trump-${s.c}"><div>${num}${s.s}</div><div style="font-size:1.5rem;align-self:center">${s.s}</div><div style="transform:rotate(180deg)">${num}${s.s}</div></div>` });
+            }
+            return res;
+        }
+
+        function flipCard() {
+            if (lockBoard || this === firstCard) return;
+            this.classList.add('flip');
+            if (!hasFlipped) { hasFlipped = true; firstCard = this; return; }
+            secondCard = this;
+            moves++; movesDisplay.innerText = moves;
+            checkMatch();
+        }
+
+        function checkMatch() {
+            const isMatch = firstCard.dataset.framework === secondCard.dataset.framework;
+            if (isMatch) {
+                firstCard.removeEventListener('click', flipCard);
+                secondCard.removeEventListener('click', flipCard);
+                matchedCount++;
+                if (matchedCount === (MODES[modeSelect.value].rows * MODES[modeSelect.value].cols) / 2) {
+                    clearInterval(timerInterval);
+                    setTimeout(() => alert('Clear!'), 500);
+                }
+                resetBoard();
+            } else {
+                lockBoard = true;
+                setTimeout(() => {
+                    firstCard.classList.remove('flip');
+                    secondCard.classList.remove('flip');
+                    resetBoard();
+                }, 1000);
+            }
+        }
+
+        function resetBoard() { [hasFlipped, lockBoard, firstCard, secondCard] = [false, false, null, null]; }
+
+        function startTimer() {
+            timerInterval = setInterval(() => {
+                seconds++;
+                const m = String(Math.floor(seconds / 60)).padStart(2, '0');
+                const s = String(seconds % 60).padStart(2, '0');
+                timeDisplay.innerText = `${m}:${s}`;
+            }, 1000);
+        }
+
+        // Zoom Logic
+        function updateZoom() {
+            document.documentElement.style.setProperty('--zoom-level', zoom);
+            zoomValDisp.innerText = `${Math.round(zoom * 100)}%`;
+        }
+
+        zoomIn.addEventListener('click', () => { if(zoom < 1.5) { zoom += 0.1; updateZoom(); } });
+        zoomOut.addEventListener('click', () => { if(zoom > 0.5) { zoom -= 0.1; updateZoom(); } });
+        themeSelect.addEventListener('change', () => { document.body.setAttribute('data-theme', themeSelect.value); initGame(); });
+        modeSelect.addEventListener('change', initGame);
+        resetBtn.addEventListener('click', initGame);
+
+        initGame();
+    </script>
+</body>
+</html>
